@@ -6,7 +6,7 @@ vars:
   ALL_GO_FILES: ./...
 
 env:
-  MODULE_PATH: github.com/barnowlsnest/go-configlib/v2
+  MODULE_PATH: github.com/barnowlsnest/go-configlib/v3
 
 tasks:
   go-mod:

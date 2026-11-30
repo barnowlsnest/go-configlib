@@ -20,6 +20,7 @@ Define a config struct once, and get CLI flags, environment variables, and defau
 - [Advanced Usage](#advanced-usage)
 - [Reference](#reference)
 - [Error Handling](#error-handling)
+- [Upgrading](#upgrading)
 - [Development](#development)
 - [Contributing](#contributing)
 - [License](#license)
@@ -31,6 +32,7 @@ Define a config struct once, and get CLI flags, environment variables, and defau
 - **Nested and pointer structs**: nested structs become key prefixes (`db_host`), and nil pointers are allocated for you.
 - **Optional namespacing**: a prefix (`myapp_host` / `MYAPP_HOST`) avoids collisions with other tools.
 - **Escape hatches**: `Register` + `Load` let you add your own viper sources (config files, remote stores) between steps.
+- **Type-checked target**: the API is generic over the config type, so passing a struct by value is a compile error, not a runtime one.
 - **Viper underneath**: the returned `*configs.Config` is a `*viper.Viper`, so the full viper API stays available.
 
 ## Requirements
@@ -146,12 +148,12 @@ if err := configs.Load(v, cfg); err != nil {
 
 | Function | Description |
 |----------|-------------|
-| `Resolve(cfg, prefix...) (*Config, error)` | Creates a viper instance, uses `pflag.CommandLine`, then registers, parses, binds, and loads. |
-| `ResolveWithFlagSet(v, fs, cfg, prefix...) error` | Same as `Resolve`, but with a viper instance and FlagSet you provide. |
-| `Register(v, fs, cfg, prefix...) error` | Registers flags, viper defaults, and env bindings for every tagged field. |
-| `Load(v, cfg, prefix...) error` | Reads resolved viper values back into the struct. Call after parsing flags and `v.BindPFlags(fs)`. |
+| `Resolve[T any](cfg *T, prefix ...string) (*Config, error)` | Creates a viper instance, uses `pflag.CommandLine`, then registers, parses, binds, and loads. |
+| `ResolveWithFlagSet[T any](v *Config, fs *pflag.FlagSet, cfg *T, prefix ...string) error` | Same as `Resolve`, but with a viper instance and FlagSet you provide. |
+| `Register[T any](v *Config, fs *pflag.FlagSet, cfg *T, prefix ...string) error` | Registers flags, viper defaults, and env bindings for every tagged field. |
+| `Load[T any](v *Config, cfg *T, prefix ...string) error` | Reads resolved viper values back into the struct. Call after parsing flags and `v.BindPFlags(fs)`. |
 
-`cfg` must be a pointer to a struct. `Config` is an alias for `viper.Viper`.
+`T` is inferred from `cfg`, so you never write it explicitly. Passing a non-pointer does not compile. `T` must still be a struct type: a pointer to anything else (for example `*string`) compiles but returns an error wrapping `ErrConfig`. `Config` is an alias for `viper.Viper`.
 
 Full API docs: [pkg.go.dev](https://pkg.go.dev/github.com/barnowlsnest/go-configlib/v2/pkg/configs).
 
@@ -214,10 +216,28 @@ Every error returned by the library wraps the sentinel `configs.ErrConfig`:
 ```go
 if _, err := configs.Resolve(cfg); err != nil {
     if errors.Is(err, configs.ErrConfig) {
-        // invalid struct, unsupported type, bad default, or flag parse failure
+        // non-struct target, unsupported type, bad default, or flag parse failure
     }
 }
 ```
+
+## Upgrading
+
+The entry points are generic over the config type (`cfg *T`), and Go infers `T` from the argument. Code that passes the config as `any` no longer compiles, because there is no concrete type to infer:
+
+```go
+var cfg any = &AppConfig{}
+configs.Resolve(cfg) // compile error: cannot infer T
+```
+
+Pass the concrete pointer type instead:
+
+```go
+cfg := &AppConfig{}
+configs.Resolve(cfg)
+```
+
+If you hold configs of different types in one collection (for example in table-driven tests), wrap each one in a small generic helper that captures the concrete type and calls the API for you.
 
 ## Development
 

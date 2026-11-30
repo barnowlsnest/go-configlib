@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/barnowlsnest/go-configlib/v2/pkg/configs"
+	"github.com/barnowlsnest/go-configlib/v3/pkg/configs"
 )
 
 type basicSpec struct {
@@ -77,7 +77,7 @@ func newViperAndFlags() (*configs.Config, *pflag.FlagSet) {
 func TestRegister(t *testing.T) {
 	tests := []struct {
 		name      string
-		cfg       any
+		cfg       target
 		prefix    []string
 		wantErr   bool
 		errTarget error
@@ -85,7 +85,7 @@ func TestRegister(t *testing.T) {
 	}{
 		{
 			name: "basic types with defaults",
-			cfg:  &basicSpec{},
+			cfg:  wrap(&basicSpec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.Equal(t, "localhost", v.GetString("host"))
 				assert.Equal(t, 8080, v.GetInt("port"))
@@ -98,7 +98,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name:   "with prefix",
-			cfg:    &basicSpec{},
+			cfg:    wrap(&basicSpec{}),
 			prefix: []string{"app"},
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.Equal(t, "localhost", v.GetString("app_host"))
@@ -108,7 +108,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name: "nested struct",
-			cfg:  &nestedSpec{},
+			cfg:  wrap(&nestedSpec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.Equal(t, "127.0.0.1", v.GetString("db_host"))
 				assert.Equal(t, 5432, v.GetInt("db_port"))
@@ -117,7 +117,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name: "pointer fields",
-			cfg:  &pointerSpec{},
+			cfg:  wrap(&pointerSpec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.Equal(t, "test", v.GetString("name"))
 				assert.Equal(t, 3000, v.GetInt("port"))
@@ -127,7 +127,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name: "pointer to struct",
-			cfg:  &pointerStructSpec{},
+			cfg:  wrap(&pointerStructSpec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.Equal(t, "localhost", v.GetString("db_host"))
 				assert.NotNil(t, fs.Lookup("db_host"))
@@ -135,7 +135,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name: "flag skip registers default but no flag",
-			cfg:  &skipFieldSpec{},
+			cfg:  wrap(&skipFieldSpec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.Equal(t, "app", v.GetString("name"))
 				assert.Equal(t, "s3cret", v.GetString("secret"))
@@ -145,7 +145,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name: "skipped and untagged fields ignored",
-			cfg:  &skippedNameSpec{},
+			cfg:  wrap(&skippedNameSpec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.NotNil(t, fs.Lookup("included"))
 				assert.Nil(t, fs.Lookup("-"))
@@ -155,7 +155,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name: "float64 with default",
-			cfg:  &float64Spec{},
+			cfg:  wrap(&float64Spec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.InDelta(t, 3.14, v.GetFloat64("rate"), 0.001)
 				assert.NotNil(t, fs.Lookup("rate"))
@@ -163,7 +163,7 @@ func TestRegister(t *testing.T) {
 		},
 		{
 			name: "duration with defaults",
-			cfg:  &durationSpec{},
+			cfg:  wrap(&durationSpec{}),
 			check: func(t *testing.T, v *configs.Config, fs *pflag.FlagSet) {
 				assert.Equal(t, 2*time.Second, v.GetDuration("timeout"))
 				assert.Equal(t, 50*time.Minute, v.GetDuration("delay"))
@@ -172,32 +172,26 @@ func TestRegister(t *testing.T) {
 			},
 		},
 		{
-			name:      "non-pointer cfg",
-			cfg:       basicSpec{},
-			wantErr:   true,
-			errTarget: configs.ErrConfig,
-		},
-		{
 			name:      "pointer to non-struct",
-			cfg:       ptrTo("hello"),
+			cfg:       wrap(ptrTo("hello")),
 			wantErr:   true,
 			errTarget: configs.ErrConfig,
 		},
 		{
 			name:      "unsupported field type",
-			cfg:       &unsupportedSpec{},
+			cfg:       wrap(&unsupportedSpec{}),
 			wantErr:   true,
 			errTarget: configs.ErrConfig,
 		},
 		{
 			name:      "invalid default value",
-			cfg:       &invalidDefaultSpec{},
+			cfg:       wrap(&invalidDefaultSpec{}),
 			wantErr:   true,
 			errTarget: configs.ErrConfig,
 		},
 		{
 			name:      "invalid duration default",
-			cfg:       &invalidDurationDefaultSpec{},
+			cfg:       wrap(&invalidDurationDefaultSpec{}),
 			wantErr:   true,
 			errTarget: configs.ErrConfig,
 		},
@@ -206,7 +200,7 @@ func TestRegister(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v, fs := newViperAndFlags()
-			err := configs.Register(v, fs, tt.cfg, tt.prefix...)
+			err := tt.cfg.register(v, fs, tt.prefix...)
 
 			if tt.wantErr {
 				require.Error(t, err)
@@ -227,7 +221,7 @@ func TestRegister(t *testing.T) {
 func TestLoad(t *testing.T) {
 	tests := []struct {
 		name      string
-		cfg       func() any
+		cfg       func() target
 		prefix    []string
 		setup     func(v *configs.Config)
 		wantErr   bool
@@ -236,7 +230,7 @@ func TestLoad(t *testing.T) {
 	}{
 		{
 			name: "basic types",
-			cfg:  func() any { return &basicSpec{} },
+			cfg:  func() target { return wrap(&basicSpec{}) },
 			setup: func(v *configs.Config) {
 				v.Set("host", "example.com")
 				v.Set("port", 9090)
@@ -251,7 +245,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name:   "with prefix",
-			cfg:    func() any { return &basicSpec{} },
+			cfg:    func() target { return wrap(&basicSpec{}) },
 			prefix: []string{"app"},
 			setup: func(v *configs.Config) {
 				v.Set("app_host", "prefixed.com")
@@ -267,7 +261,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "nested struct",
-			cfg:  func() any { return &nestedSpec{} },
+			cfg:  func() target { return wrap(&nestedSpec{}) },
 			setup: func(v *configs.Config) {
 				v.Set("db_host", "10.0.0.1")
 				v.Set("db_port", 3306)
@@ -280,7 +274,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "pointer fields allocated from nil",
-			cfg:  func() any { return &pointerSpec{} },
+			cfg:  func() target { return wrap(&pointerSpec{}) },
 			setup: func(v *configs.Config) {
 				v.Set("name", "loaded")
 				v.Set("port", 4000)
@@ -298,7 +292,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "pointer to struct allocated from nil",
-			cfg:  func() any { return &pointerStructSpec{} },
+			cfg:  func() target { return wrap(&pointerStructSpec{}) },
 			setup: func(v *configs.Config) {
 				v.Set("db_host", "dbhost")
 			},
@@ -310,7 +304,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "float64 field",
-			cfg:  func() any { return &float64Spec{} },
+			cfg:  func() target { return wrap(&float64Spec{}) },
 			setup: func(v *configs.Config) {
 				v.Set("rate", 2.718)
 			},
@@ -321,7 +315,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "duration fields",
-			cfg:  func() any { return &durationSpec{} },
+			cfg:  func() target { return wrap(&durationSpec{}) },
 			setup: func(v *configs.Config) {
 				v.Set("timeout", 5*time.Second)
 				v.Set("delay", 30*time.Minute)
@@ -334,7 +328,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "skipped and untagged fields untouched",
-			cfg:  func() any { return &skippedNameSpec{Skipped: "keep", NoTag: "keep"} },
+			cfg:  func() target { return wrap(&skippedNameSpec{Skipped: "keep", NoTag: "keep"}) },
 			setup: func(v *configs.Config) {
 				v.Set("included", "yes")
 			},
@@ -346,20 +340,14 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{
-			name:      "non-pointer cfg",
-			cfg:       func() any { return basicSpec{} },
-			wantErr:   true,
-			errTarget: configs.ErrConfig,
-		},
-		{
 			name:      "pointer to non-struct",
-			cfg:       func() any { return ptrTo("hello") },
+			cfg:       func() target { return wrap(ptrTo("hello")) },
 			wantErr:   true,
 			errTarget: configs.ErrConfig,
 		},
 		{
 			name:      "unsupported field type",
-			cfg:       func() any { return &unsupportedSpec{} },
+			cfg:       func() target { return wrap(&unsupportedSpec{}) },
 			wantErr:   true,
 			errTarget: configs.ErrConfig,
 		},
@@ -368,13 +356,13 @@ func TestLoad(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v := viper.New()
-			cfg := tt.cfg()
+			tg := tt.cfg()
 
 			if tt.setup != nil {
 				tt.setup(v)
 			}
 
-			err := configs.Load(v, cfg, tt.prefix...)
+			err := tg.load(v, tt.prefix...)
 
 			if tt.wantErr {
 				require.Error(t, err)
@@ -386,7 +374,7 @@ func TestLoad(t *testing.T) {
 
 			require.NoError(t, err)
 			if tt.check != nil {
-				tt.check(t, cfg)
+				tt.check(t, tg.cfg)
 			}
 		})
 	}
@@ -395,7 +383,7 @@ func TestLoad(t *testing.T) {
 func TestResolveWithFlagSet(t *testing.T) {
 	tests := []struct {
 		name      string
-		cfg       func() any
+		cfg       func() target
 		prefix    []string
 		env       map[string]string
 		wantErr   bool
@@ -404,7 +392,7 @@ func TestResolveWithFlagSet(t *testing.T) {
 	}{
 		{
 			name: "defaults only",
-			cfg:  func() any { return &basicSpec{} },
+			cfg:  func() target { return wrap(&basicSpec{}) },
 			check: func(t *testing.T, cfg any) {
 				s := cfg.(*basicSpec)
 				assert.Equal(t, "localhost", s.Host)
@@ -414,7 +402,7 @@ func TestResolveWithFlagSet(t *testing.T) {
 		},
 		{
 			name: "env var override",
-			cfg:  func() any { return &basicSpec{} },
+			cfg:  func() target { return wrap(&basicSpec{}) },
 			env:  map[string]string{"HOST": "envhost", "PORT": "9999"},
 			check: func(t *testing.T, cfg any) {
 				s := cfg.(*basicSpec)
@@ -425,7 +413,7 @@ func TestResolveWithFlagSet(t *testing.T) {
 		},
 		{
 			name: "float64 defaults",
-			cfg:  func() any { return &float64Spec{} },
+			cfg:  func() target { return wrap(&float64Spec{}) },
 			check: func(t *testing.T, cfg any) {
 				s := cfg.(*float64Spec)
 				assert.InDelta(t, 3.14, s.Rate, 0.001)
@@ -433,7 +421,7 @@ func TestResolveWithFlagSet(t *testing.T) {
 		},
 		{
 			name: "duration defaults",
-			cfg:  func() any { return &durationSpec{} },
+			cfg:  func() target { return wrap(&durationSpec{}) },
 			check: func(t *testing.T, cfg any) {
 				s := cfg.(*durationSpec)
 				assert.Equal(t, 2*time.Second, s.Timeout)
@@ -442,7 +430,7 @@ func TestResolveWithFlagSet(t *testing.T) {
 		},
 		{
 			name: "duration env var override",
-			cfg:  func() any { return &durationSpec{} },
+			cfg:  func() target { return wrap(&durationSpec{}) },
 			env:  map[string]string{"TIMEOUT": "10s"},
 			check: func(t *testing.T, cfg any) {
 				s := cfg.(*durationSpec)
@@ -450,14 +438,8 @@ func TestResolveWithFlagSet(t *testing.T) {
 			},
 		},
 		{
-			name:      "non-pointer cfg",
-			cfg:       func() any { return basicSpec{} },
-			wantErr:   true,
-			errTarget: configs.ErrConfig,
-		},
-		{
 			name:      "unsupported field type",
-			cfg:       func() any { return &unsupportedSpec{} },
+			cfg:       func() target { return wrap(&unsupportedSpec{}) },
 			wantErr:   true,
 			errTarget: configs.ErrConfig,
 		},
@@ -471,9 +453,9 @@ func TestResolveWithFlagSet(t *testing.T) {
 
 			v := viper.New()
 			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-			cfg := tt.cfg()
+			tg := tt.cfg()
 
-			err := configs.ResolveWithFlagSet(v, fs, cfg, tt.prefix...)
+			err := tg.resolve(v, fs, tt.prefix...)
 
 			if tt.wantErr {
 				require.Error(t, err)
@@ -486,7 +468,7 @@ func TestResolveWithFlagSet(t *testing.T) {
 
 			require.NoError(t, err)
 			if tt.check != nil {
-				tt.check(t, cfg)
+				tt.check(t, tg.cfg)
 			}
 		})
 	}
@@ -563,4 +545,28 @@ func TestDurationEnvAndFlag(t *testing.T) {
 
 func ptrTo[T any](v T) *T {
 	return &v
+}
+
+// target binds a typed config pointer to the generic API so table-driven
+// tests can hold configs of different types.
+type target struct {
+	cfg      any
+	register func(v *configs.Config, fs *pflag.FlagSet, prefix ...string) error
+	load     func(v *configs.Config, prefix ...string) error
+	resolve  func(v *configs.Config, fs *pflag.FlagSet, prefix ...string) error
+}
+
+func wrap[T any](cfg *T) target {
+	return target{
+		cfg: cfg,
+		register: func(v *configs.Config, fs *pflag.FlagSet, prefix ...string) error {
+			return configs.Register(v, fs, cfg, prefix...)
+		},
+		load: func(v *configs.Config, prefix ...string) error {
+			return configs.Load(v, cfg, prefix...)
+		},
+		resolve: func(v *configs.Config, fs *pflag.FlagSet, prefix ...string) error {
+			return configs.ResolveWithFlagSet(v, fs, cfg, prefix...)
+		},
+	}
 }

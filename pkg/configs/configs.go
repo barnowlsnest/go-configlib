@@ -19,7 +19,7 @@ type Config = viper.Viper
 // vars derived from strings.ToUpper(key). An optional prefix is prepended to all
 // keys. When a field is a struct, its "name" tag becomes the prefix for nested
 // fields.
-func Register(v *Config, fs *pflag.FlagSet, cfg any, prefix ...string) error {
+func Register[T any](v *Config, fs *pflag.FlagSet, cfg *T, prefix ...string) error {
 	val, p, err := derefStructPtr(cfg, prefix)
 	if err != nil {
 		return err
@@ -29,7 +29,7 @@ func Register(v *Config, fs *pflag.FlagSet, cfg any, prefix ...string) error {
 
 // Load reads viper values into cfg using the "name" tag and optional prefix.
 // Call after flag parse and v.BindPFlags(fs).
-func Load(v *Config, cfg any, prefix ...string) error {
+func Load[T any](v *Config, cfg *T, prefix ...string) error {
 	val, p, err := derefStructPtr(cfg, prefix)
 	if err != nil {
 		return err
@@ -44,7 +44,7 @@ func Load(v *Config, cfg any, prefix ...string) error {
 //  1. CLI flags (--key=value)
 //  2. Environment variables (KEY)
 //  3. Defaults from the "default" struct tag
-func ResolveWithFlagSet(v *Config, fs *pflag.FlagSet, cfg any, prefix ...string) error {
+func ResolveWithFlagSet[T any](v *Config, fs *pflag.FlagSet, cfg *T, prefix ...string) error {
 	if err := Register(v, fs, cfg, prefix...); err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func ResolveWithFlagSet(v *Config, fs *pflag.FlagSet, cfg any, prefix ...string)
 
 // Resolve creates a new viper instance and default FlagSet, then calls
 // ResolveWithFlagSet. Returns the Config for further viper queries.
-func Resolve(cfg any, prefix ...string) (*Config, error) {
+func Resolve[T any](cfg *T, prefix ...string) (*Config, error) {
 	v := viper.New()
 	fs := pflag.CommandLine
 	if err := ResolveWithFlagSet(v, fs, cfg, prefix...); err != nil {

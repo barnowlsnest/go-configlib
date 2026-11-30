@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-var durationType = reflect.TypeOf(time.Duration(0))
+var durationType = reflect.TypeFor[time.Duration]()
 
 const (
 	tagName    = "name"
@@ -28,7 +28,7 @@ func checkSupportedKind(k reflect.Kind) error {
 	}
 }
 
-func derefStructPtr(cfg any, prefix []string) (val reflect.Value, p string, err error) {
+func derefStructPtr[T any](cfg *T, prefix []string) (val reflect.Value, p string, err error) {
 	if len(prefix) > 0 {
 		p = prefix[0]
 	}
@@ -42,8 +42,7 @@ func derefStructPtr(cfg any, prefix []string) (val reflect.Value, p string, err 
 }
 
 func registerFields(v *Config, fs *pflag.FlagSet, typ reflect.Type, prefix string) error {
-	for i := 0; i < typ.NumField(); i++ {
-		field := typ.Field(i)
+	for field := range typ.Fields() {
 		if !field.IsExported() {
 			continue
 		}
